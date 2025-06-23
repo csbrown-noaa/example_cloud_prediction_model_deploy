@@ -1,0 +1,8 @@
+Flask==3.1.1
+flask_cors==6.0.0
+protobuf==6.31.1
+#torch==2.7.0
+ultralytics==8.3.147
+google-cloud-storage==3.1.0
+#torchvision>=0.22
+waitress==3.0.2
