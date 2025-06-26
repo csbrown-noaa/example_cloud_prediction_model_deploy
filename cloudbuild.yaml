@@ -10,5 +10,4 @@ steps:
     args: ['push', 
            'us-central1-docker.pkg.dev/${PROJECT_ID}/nmfs-dev-uc1-docker-repository/fish-segmentation-bw']
 options:
-  defaultLogsBucketBehavior: REGIONAL_USER_OWNED_BUCKET
-
+  logging: CLOUD_LOGGING_ONLY
