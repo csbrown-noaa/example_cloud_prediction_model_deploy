@@ -6,3 +6,4 @@ ultralytics==8.3.147
 google-cloud-storage==3.1.0
 #torchvision>=0.22
 waitress==3.0.2
+kwcoco==0.8.8
