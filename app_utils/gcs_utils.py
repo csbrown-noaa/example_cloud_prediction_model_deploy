@@ -1,5 +1,7 @@
 import os
 from google.cloud import storage
+from google.cloud.storage import transfer_manager
+
 
 def download_gs_to_local(gs_uri: str, local_file_path: str) -> None:
     """Downloads a blob from Google Cloud Storage to a local file.
@@ -19,12 +21,14 @@ def download_gs_to_local(gs_uri: str, local_file_path: str) -> None:
         # gs://bucket-name/path/to/object -> bucket-name, path/to/object
         path_parts = gs_uri.replace("gs://", "").split("/", 1)
         if len(path_parts) < 2:
-            raise ValueError("Invalid GS URI. It must include a bucket name and object path.")
-   
+            raise ValueError(
+                "Invalid GS URI. It must include a bucket name and object path."
+            )
+
         bucket_name = path_parts[0]
         blob_name = path_parts[1]
 
-        if not blob_name: # Handle cases like gs://bucket-name/
+        if not blob_name:  # Handle cases like gs://bucket-name/
             raise ValueError("Invalid GS URI. Object path cannot be empty.")
 
         # Initialize the Google Cloud Storage client
@@ -56,7 +60,8 @@ def download_gs_to_local(gs_uri: str, local_file_path: str) -> None:
         print(f"An error occurred: {e}")
         raise
 
-def download_uri_list_to_local(uri_list, valid_file_types = None):
+
+def download_uri_list_to_local(uri_list, valid_file_types=None):
     """
     Downloads a list of Google Cloud Storage URIs to local files.
 
@@ -74,15 +79,16 @@ def download_uri_list_to_local(uri_list, valid_file_types = None):
         if isinstance(uri, list) and len(uri) == 1:
             uri = uri[0]
 
-        file_ext = uri.split('.')[-1].lower()
+        file_ext = uri.split(".")[-1].lower()
         if valid_file_types is not None and not file_ext in valid_file_types:
             raise ValueError(f"Files must be one of: {valid_file_types}")
 
-        local_path = f'./input_file_{i}.{file_ext}'
+        local_path = f"./input_file_{i}.{file_ext}"
         download_gs_to_local(uri, local_path)
 
         local_files.append(local_path)
-    return(local_files)
+    return local_files
+
 
 def upload_to_gcs(local_file_path: str, bucket_name: str):
     """
@@ -111,12 +117,15 @@ def upload_to_gcs(local_file_path: str, bucket_name: str):
         print(f"Uploading {local_file_path} to gs://{bucket_name}/{blob_name}...")
         blob.upload_from_filename(local_file_path)
 
-        print(f"File {local_file_path} uploaded successfully to gs://{bucket_name}/{blob_name}.")
+        print(
+            f"File {local_file_path} uploaded successfully to gs://{bucket_name}/{blob_name}."
+        )
 
     except FileNotFoundError:
         print(f"Error: Local file '{local_file_path}' not found.")
     except Exception as e:
         print(f"An error occurred: {e}")
+
 
 def write_images_to_storage(results, bucket_name):
     """
@@ -131,7 +140,7 @@ def write_images_to_storage(results, bucket_name):
     """
     out_uris = []
     for i, obj in enumerate(results):
-        out_fname = f'out_{i}.png'
+        out_fname = f"out_{i}.png"
         obj.save(out_fname)
 
         upload_to_gcs(out_fname, bucket_name)
@@ -139,4 +148,32 @@ def write_images_to_storage(results, bucket_name):
 
         out_uris.append(f"gs://{bucket_name}/{out_fname}")
 
-    return(out_uris)
+    return out_uris
+
+
+def upload_files_from_disk_batch(file_paths, bucket_name, max_workers=10):
+    """
+    Upload files from /tmp
+    """
+    client = storage.Client()
+    bucket = client.bucket(bucket_name)
+
+    blob_names = [os.path.basename(path) for path in file_paths]
+
+    try:
+        results = transfer_manager.upload_many_from_filenames(
+            bucket, file_paths, blob_name_prefix="", max_workers=max_workers
+        )
+
+        out_uris = []
+        for i, result in enumerate(results):
+            if isinstance(result, Exception):
+                print(f"Failed to upload {file_paths[i]}: {result}")
+            else:
+                out_uris.append(f"gs://{bucket_name}/{blob_names[i]}")
+
+        return out_uris
+
+    except Exception as e:
+        print(f"Batch upload failed: {e}")
+        return []

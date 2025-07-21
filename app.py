@@ -4,10 +4,11 @@ from ultralytics import YOLO
 from app_utils.model_utils import process_yolo_results
 from app_utils.gcs_utils import (
     download_uri_list_to_local,
-    write_images_to_storage,
+    upload_files_from_disk_batch,
     download_gs_to_local,
 )
 import os
+import tempfile
 from waitress import serve
 
 app = Flask(__name__)
@@ -48,7 +49,7 @@ def image_process_flow():
             return jsonify({"error": "Missing 'instances' in request body"}), 400
 
         # Constants
-        CONF_THRESHOLD = 0.5
+        CONF_THRESHOLD = 0.1
         VIDEO_EXTENSIONS = {
             ".mp4",
             ".avi",
@@ -74,7 +75,6 @@ def image_process_flow():
         }
 
         uri_list = request.json["instances"]
-
         local_files = download_uri_list_to_local(
             uri_list, valid_file_types=[*VIDEO_EXTENSIONS, *IMAGE_EXTENSIONS]
         )
@@ -82,6 +82,7 @@ def image_process_flow():
         if not local_files:
             return jsonify({"error": "No valid files found"}), 400
 
+        # Stream YOLO results to minimize memory usage
         results_generator = model.predict(
             source=local_files,
             save=False,
@@ -94,19 +95,29 @@ def image_process_flow():
             stream=True,
         )
 
-        # TODO: Possible to stream to storage?
-        results = list(results_generator)
+        # Use /tmp with tempfile - Vertex AI will clean up automatically
+        # Automatically creates unique directory names (like /tmp/tmpXXXXXX/)
+        temp_dir = tempfile.mkdtemp(prefix="yolo_results_")
+
+        saved_files = []
+        results_for_dataset = []
+
+        for i, result in enumerate(results_generator):
+            out_fname = os.path.join(temp_dir, f"out_{i}.png")
+            result.save(out_fname)
+            saved_files.append(out_fname)
+            results_for_dataset.append(result)
 
         kwdataset = process_yolo_results(
-            results, model.names, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS
+            results_for_dataset, model.names, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS
         )
 
-        # Upload annotated images
         output_bucket = os.getenv("AIP_OUTPUT_BUCKET")
         if not output_bucket:
             return jsonify({"error": "AIP_OUTPUT_BUCKET not configured"}), 500
 
-        out_uris = write_images_to_storage(results, output_bucket)
+        out_uris = upload_files_from_disk_batch(saved_files, output_bucket)
+        # out_uris = write_images_to_storage(results, output_bucket)
 
         return jsonify(
             {
