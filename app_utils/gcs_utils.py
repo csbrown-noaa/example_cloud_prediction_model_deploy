@@ -64,13 +64,12 @@ def download_gs_to_local(gs_uri: str, local_file_path: str) -> None:
 def download_uri_list_to_local(uri_list, valid_file_types=None):
     """
     Downloads a list of Google Cloud Storage URIs to local files.
-
     Args:
         uri_list (list): A list of GCS URIs (strings) to download.
-                         Each URI can also be a list containing a single URI string.
-        valid_file_types (list, optional): A list of allowed file extensions (e.g., ['wav', 'png']).
-                                           If provided, a ValueError is raised if a file's extension
-                                           is not in this list. Defaults to None.
+        Each URI can also be a list containing a single URI string.
+        valid_file_types (list, optional): A list of allowed file extensions (e.g., ['.wav', '.png']).
+        If provided, a ValueError is raised if a file's extension
+        is not in this list. Defaults to None.
     Returns:
         list: A list of local file paths where the URIs were downloaded.
     """
@@ -79,14 +78,14 @@ def download_uri_list_to_local(uri_list, valid_file_types=None):
         if isinstance(uri, list) and len(uri) == 1:
             uri = uri[0]
 
-        file_ext = uri.split(".")[-1].lower()
-        if valid_file_types is not None and not file_ext in valid_file_types:
+        file_ext_with_dot = "." + uri.split(".")[-1].lower()
+        if valid_file_types is not None and file_ext_with_dot not in valid_file_types:
             raise ValueError(f"Files must be one of: {valid_file_types}")
 
-        local_path = f"./input_file_{i}.{file_ext}"
+        local_path = f"./input_file_{i}{file_ext_with_dot}"
         download_gs_to_local(uri, local_path)
-
         local_files.append(local_path)
+
     return local_files
 
 
