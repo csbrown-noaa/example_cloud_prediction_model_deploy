@@ -28,8 +28,46 @@ This command starts the container in detached mode, maps port 8080 of the host t
 
 After running the container, you can send a prediction request using curl. Here's an example:
 
-```bash 
+```bash
 curl -H 'Content-Type: application/json' -d '{ "instances": ["gs://ggn-nmfs-osi-dev-1-data/test_greyscale_image_1.jpg", "gs://ggn-nmfs-osi-dev-1-data/test_greyscale_image_0.jpg"]}' -X POST http://localhost:8080/predict
 ```
 
 This sends a request to the model with two image paths as instances. The model should return the segmentation results. The results will also be written to the output bucket.
+
+## Run the container locally
+
+```bash
+gcloud auth application-default login
+```
+
+```bash
+ls -la ~/.config/gcloud/application_default_credentials.json
+```
+
+Auythenticate with google cloud cli
+
+```bash
+docker build --platform linux/amd64 --no-cache -t optics-base-image .
+```
+
+```bash
+docker run --name optics-base-image \
+  -e AIP_OUTPUT_BUCKET=ggn-nmfs-osi-dev-1-data \
+  -e AIP_MODEL_URI=gs://ggn-nmfs-osi-dev-1-data/fish-segmentation-model/yolo11n-seg-fish-trained.pt \
+  -e GOOGLE_CLOUD_PROJECT=ggn-nmfs-osi-dev-1 \
+  -e USE_NNPACK=0 \
+  -e NNPACK_DISABLE=1 \
+  -v ~/.config/gcloud:/root/.config/gcloud:ro \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/root/.config/gcloud/application_default_credentials.json \
+  --user root \
+  -p 8080:8080 \
+  -d optics-base-image
+```
+
+Pass the google credentials location to the container
+
+```bash
+curl -H 'Content-Type: application/json' -d '{ "instances": ["gs://ggn-nmfs-osi-dev-1-data/sora-fishes.mp4"]}' -X POST http://localhost:8080/predict > predictions.json
+```
+
+Pipe response to a local file for inspection.

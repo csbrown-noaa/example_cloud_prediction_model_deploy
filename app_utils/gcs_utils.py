@@ -1,6 +1,7 @@
 import os
 from google.cloud import storage
 from google.cloud.storage import transfer_manager
+import tempfile
 
 
 def download_gs_to_local(gs_uri: str, local_file_path: str) -> None:
@@ -35,22 +36,15 @@ def download_gs_to_local(gs_uri: str, local_file_path: str) -> None:
         # This will use your default credentials (e.g., from gcloud auth application-default login)
         storage_client = storage.Client()
 
-        # Get the bucket
         bucket = storage_client.bucket(bucket_name)
-
-        # Get the blob (object)
         blob = bucket.blob(blob_name)
 
-        # Create local directory if it doesn't exist
         local_dir = os.path.dirname(local_file_path)
         if local_dir and not os.path.exists(local_dir):
             os.makedirs(local_dir)
             print(f"Created local directory: {local_dir}")
 
-        # Download the blob to the specified local file path
-        print(f"Attempting to download '{gs_uri}' to '{local_file_path}'...")
         blob.download_to_filename(local_file_path)
-
         print(f"Successfully downloaded '{gs_uri}' to '{local_file_path}'")
 
     except ValueError as ve:
@@ -66,27 +60,46 @@ def download_uri_list_to_local(uri_list, valid_file_types=None):
     Downloads a list of Google Cloud Storage URIs to local files.
     Args:
         uri_list (list): A list of GCS URIs (strings) to download.
-        Each URI can also be a list containing a single URI string.
-        valid_file_types (list, optional): A list of allowed file extensions (e.g., ['.wav', '.png']).
-        If provided, a ValueError is raised if a file's extension
-        is not in this list. Defaults to None.
+            Each URI can also be a list containing a single URI string.
+        valid_file_types (list, optional): A list of allowed file extensions (e.g., ['wav', 'png']).
+            If provided, a ValueError is raised if a file's extension
+            is not in this list. Defaults to None.
     Returns:
         list: A list of local file paths where the URIs were downloaded.
     """
+    # Create unique temporary directory
+    temp_dir = tempfile.mkdtemp(prefix="gcs_downloads_")
+
     local_files = []
     for i, uri in enumerate(uri_list):
         if isinstance(uri, list) and len(uri) == 1:
             uri = uri[0]
 
-        file_ext_with_dot = "." + uri.split(".")[-1].lower()
-        if valid_file_types is not None and file_ext_with_dot not in valid_file_types:
-            raise ValueError(f"Files must be one of: {valid_file_types}")
+        # Extract original filename from the URI
+        original_filename = uri.split("/")[-1]
+        file_ext = original_filename.split(".")[-1].lower()
 
-        local_path = f"./input_file_{i}{file_ext_with_dot}"
+        # Normalize valid_file_types to not have dots for comparison
+        normalized_valid_types = None
+        if valid_file_types is not None:
+            normalized_valid_types = [
+                ext.lstrip(".").lower() for ext in valid_file_types
+            ]
+
+        if (
+            normalized_valid_types is not None
+            and file_ext not in normalized_valid_types
+        ):
+            raise ValueError(
+                f"File '{original_filename}' has extension '{file_ext}' but only these types are allowed: {valid_file_types}"
+            )
+
+        # Use temporary directory with original filename
+        local_path = os.path.join(temp_dir, original_filename)
         download_gs_to_local(uri, local_path)
         local_files.append(local_path)
 
-    return local_files
+    return local_files, temp_dir
 
 
 def upload_to_gcs(local_file_path: str, bucket_name: str):
@@ -99,20 +112,13 @@ def upload_to_gcs(local_file_path: str, bucket_name: str):
                            (e.g., "my-bucket")
     """
     try:
-        # Initialize the Google Cloud Storage client
         storage_client = storage.Client()
-
-        # Get the bucket
         bucket = storage_client.bucket(bucket_name)
 
         # Determine the blob name (name of the file in GCS)
         # This will use the base name of the local file path
         blob_name = os.path.basename(local_file_path)
-
-        # Create a blob object
         blob = bucket.blob(blob_name)
-
-        # Upload the file
         print(f"Uploading {local_file_path} to gs://{bucket_name}/{blob_name}...")
         blob.upload_from_filename(local_file_path)
 

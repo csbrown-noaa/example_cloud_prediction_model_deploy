@@ -8,16 +8,15 @@ from app_utils.gcs_utils import (
     download_gs_to_local,
 )
 import os
-import tempfile
 from waitress import serve
+
 
 app = Flask(__name__)
 CORS(app)
 
 
-# Initialize model globally after app creation but before routes
 def initialize_model():
-    """Initialize YOLO model from GCS"""
+    """Initialize YOLO model from GCS and perform warmup"""
     model_uri = os.getenv("AIP_MODEL_URI")
     if not model_uri:
         raise ValueError("AIP_MODEL_URI environment variable not set")
@@ -28,11 +27,12 @@ def initialize_model():
         download_gs_to_local(model_uri, local_model_name)
 
     print(f"Loading model: {local_model_name}")
-    return YOLO(local_model_name)
+    model = YOLO(local_model_name)
+    return model
 
 
-# Initialize model once
 model = initialize_model()
+print("Model initialization complete")
 
 
 @app.route("/isalive")
@@ -44,11 +44,9 @@ def is_alive():
 @app.route("/predict", methods=["POST"])
 def image_process_flow():
     try:
-        # Validation
         if not request.json or "instances" not in request.json:
             return jsonify({"error": "Missing 'instances' in request body"}), 400
 
-        # Constants
         CONF_THRESHOLD = 0.1
         VIDEO_EXTENSIONS = {
             ".mp4",
@@ -75,49 +73,32 @@ def image_process_flow():
         }
 
         uri_list = request.json["instances"]
-        local_files = download_uri_list_to_local(
+        local_files, content_dir = download_uri_list_to_local(
             uri_list, valid_file_types=[*VIDEO_EXTENSIONS, *IMAGE_EXTENSIONS]
         )
 
         if not local_files:
             return jsonify({"error": "No valid files found"}), 400
 
-        # Stream YOLO results to minimize memory usage
-        results_generator = model.predict(
-            source=local_files,
+        results = model.predict(
+            source=content_dir,
             save=False,
             save_txt=False,
             save_frames=False,
-            project="output",
-            name="yolo_annotations",
-            exist_ok=True,
             conf=CONF_THRESHOLD,
             stream=True,
+            verbose=True,
         )
 
-        # Use /tmp with tempfile - Vertex AI will clean up automatically
-        # Automatically creates unique directory names (like /tmp/tmpXXXXXX/)
-        temp_dir = tempfile.mkdtemp(prefix="yolo_results_")
-
-        saved_files = []
-        results_for_dataset = []
-
-        for i, result in enumerate(results_generator):
-            out_fname = os.path.join(temp_dir, f"out_{i}.png")
-            result.save(out_fname)
-            saved_files.append(out_fname)
-            results_for_dataset.append(result)
-
         kwdataset = process_yolo_results(
-            results_for_dataset, model.names, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS
+            results, model.names, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS
         )
 
         output_bucket = os.getenv("AIP_OUTPUT_BUCKET")
         if not output_bucket:
             return jsonify({"error": "AIP_OUTPUT_BUCKET not configured"}), 500
 
-        out_uris = upload_files_from_disk_batch(saved_files, output_bucket)
-        # out_uris = write_images_to_storage(results, output_bucket)
+        out_uris = upload_files_from_disk_batch(local_files, output_bucket)
 
         return jsonify(
             {
